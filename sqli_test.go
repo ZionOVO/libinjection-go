@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,99 @@ func TestIsSQLi(t *testing.T) {
 	result, fingerprint := IsSQLi("-1' and 1=1 union/* foo */select load_file('/etc/passwd')--")
 	fmt.Println("=========result==========: ", result)
 	fmt.Println("=======fingerprint=======: ", string(fingerprint))
+}
+
+func TestSearchKeywordMatchesUppercaseLookup(t *testing.T) {
+	random := rand.New(rand.NewSource(1))
+	inputs := []string{"", "select", "SeLeCt", "union all", "\u017fELECT", "\u212aEY"}
+	for range 100_000 {
+		length := random.Intn(tokenSize + 8)
+		value := make([]byte, length)
+		for i := range value {
+			value[i] = byte(random.Intn(256))
+		}
+		inputs = append(inputs, string(value))
+	}
+	for _, input := range inputs {
+		want := byteNull
+		if category, ok := sqlKeywords[strings.ToUpper(input)]; ok {
+			want = category
+		}
+		if have := searchKeyword(input, sqlKeywords); have != want {
+			t.Fatalf("searchKeyword(%q) = %q, want %q", input, have, want)
+		}
+	}
+}
+
+func TestSearchKeywordASCIIPathDoesNotAllocate(t *testing.T) {
+	allocations := testing.AllocsPerRun(1_000, func() {
+		if have := searchKeyword("select", sqlKeywords); have == byteNull {
+			t.Fatal("SELECT must remain a keyword")
+		}
+		if have := searchKeyword("ufffd", sqlKeywords); have != byteNull {
+			t.Fatal("ufffd must not become a keyword")
+		}
+	})
+	if allocations != 0 {
+		t.Fatalf("ASCII keyword lookup allocated %.1f times", allocations)
+	}
+}
+
+func TestBenignModuloWordsCannotProduceBlacklistedFingerprint(t *testing.T) {
+	for fingerprint, category := range sqlKeywords {
+		if category != sqliTokenTypeFingerprint || len(fingerprint) < 2 || fingerprint[0] != '0' {
+			continue
+		}
+		benignAlphabet := true
+		for index := 1; index < len(fingerprint); index++ {
+			if fingerprint[index] != 'N' && fingerprint[index] != 'O' {
+				benignAlphabet = false
+				break
+			}
+		}
+		if benignAlphabet {
+			t.Fatalf("blacklisted fingerprint %q consists only of bare words and operators", fingerprint[1:])
+		}
+	}
+}
+
+func FuzzBenignModuloWordsNoFalseNegatives(f *testing.F) {
+	for _, input := range []string{"", "%ufffd", "%foo%bar", "foo bar", "select%value", "\x01%ufffd\x7f"} {
+		f.Add(input)
+	}
+	f.Fuzz(func(t *testing.T, input string) {
+		if !isBenignModuloWords(input) {
+			return
+		}
+		state := new(sqliState)
+		sqliInit(state, input, 0)
+		if state.check() {
+			t.Fatalf("fast path rejected SQL injection %q with fingerprint %q", input, state.fingerprint)
+		}
+	})
+}
+
+func TestMergeNonPhraseDoesNotAllocate(t *testing.T) {
+	state := &sqliState{}
+	left := &sqliToken{category: sqliTokenTypeBareWord, len: 5, val: "ufffd"}
+	right := &sqliToken{category: sqliTokenTypeBareWord, len: 5, val: "ufffd"}
+	allocations := testing.AllocsPerRun(1_000, func() {
+		if state.merge(left, right) {
+			t.Fatal("unexpected phrase match")
+		}
+	})
+	if allocations != 0 {
+		t.Fatalf("negative phrase lookup allocated %.1f times", allocations)
+	}
+}
+
+func BenchmarkSQLiLargeReplacementRunes(b *testing.B) {
+	input := strings.Repeat("%ufffd", (64<<10)/len("%ufffd"))
+	b.ReportAllocs()
+	b.SetBytes(int64(len(input)))
+	for range b.N {
+		IsSQLi(input)
+	}
 }
 
 const (

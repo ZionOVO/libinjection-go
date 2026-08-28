@@ -124,11 +124,79 @@ func toUpperCmp(expectedUpper, s string) bool {
 }
 
 func searchKeyword(key string, keywords map[string]byte) byte {
-	upperKey := strings.ToUpper(key)
+	if len(key) <= tokenSize {
+		var upper [tokenSize]byte
+		for i := 0; i < len(key); i++ {
+			ch := key[i]
+			if ch >= 0x80 {
+				return searchUnicodeKeyword(key, keywords)
+			}
+			if ch >= 'a' && ch <= 'z' {
+				ch -= 'a' - 'A'
+			}
+			upper[i] = ch
+		}
+		if val, ok := keywords[string(upper[:len(key)])]; ok {
+			return val
+		}
+		return byteNull
+	}
 
-	if val, ok := keywords[upperKey]; ok {
+	return searchUnicodeKeyword(key, keywords)
+}
+
+func searchUnicodeKeyword(key string, keywords map[string]byte) byte {
+	if val, ok := keywords[strings.ToUpper(key)]; ok {
 		return val
 	}
 
 	return byteNull
+}
+
+func isBenignModuloWords(input string) bool {
+	if strings.IndexByte(input, '%') < 0 {
+		return false
+	}
+	previousWord := false
+	lastWord := ""
+	lastCategory := byteNull
+	for index := 0; index < len(input); {
+		current := input[index]
+		if current <= 32 || current == 127 || current == 160 {
+			index++
+			continue
+		}
+		if current == '%' {
+			previousWord = false
+			index++
+			continue
+		}
+		if current < 'A' || current > 'Z' && current < 'a' || current > 'z' {
+			return false
+		}
+		if previousWord {
+			// Whitespace-separated bare words can merge into a SQL phrase.
+			return false
+		}
+		start := index
+		for index < len(input) {
+			current = input[index]
+			if current < 'A' || current > 'Z' && current < 'a' || current > 'z' {
+				break
+			}
+			index++
+		}
+		word := input[start:index]
+		category := lastCategory
+		if word != lastWord {
+			category = searchKeyword(word, sqlKeywords)
+			lastWord = word
+			lastCategory = category
+		}
+		if category != byteNull && category != sqliTokenTypeBareWord {
+			return false
+		}
+		previousWord = true
+	}
+	return true
 }
