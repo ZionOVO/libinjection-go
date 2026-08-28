@@ -1,8 +1,6 @@
 package libinjection
 
-import (
-	"strings"
-)
+import "strings"
 
 type sqliState struct {
 	// input, does not need to be null terminated, it is also not modified.
@@ -165,9 +163,14 @@ func (s *sqliState) merge(tokenA, tokenB *sqliToken) bool {
 		return false
 	}
 
-	tmp := tokenA.val[:tokenA.len] + " " + tokenB.val[:tokenB.len]
-	ch := s.lookupWord(sqliLookupWord, tmp)
+	var phrase [tokenSize]byte
+	phraseLength := copy(phrase[:], tokenA.val[:tokenA.len])
+	phrase[phraseLength] = ' '
+	phraseLength++
+	phraseLength += copy(phrase[phraseLength:], tokenB.val[:tokenB.len])
+	ch := searchKeyword(string(phrase[:phraseLength]), sqlKeywords)
 	if ch != byteNull {
+		tmp := string(phrase[:phraseLength])
 		tokenA.assign(ch, tokenA.pos, len(tmp), tmp)
 		return true
 	}
@@ -900,6 +903,9 @@ func (s *sqliState) check() bool {
 // IsSQLi returns true if the input is SQLi
 // It also returns the fingerprint of the SQL Injection as []byte
 func IsSQLi(input string) (bool, string) {
+	if isBenignModuloWords(input) {
+		return false, ""
+	}
 	state := new(sqliState)
 	sqliInit(state, input, 0)
 	result := state.check()
