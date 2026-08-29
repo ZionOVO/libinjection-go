@@ -154,7 +154,15 @@ func searchUnicodeKeyword(key string, keywords map[string]byte) byte {
 }
 
 func isBenignModuloWords(input string) bool {
-	if strings.IndexByte(input, '%') < 0 {
+	first := 0
+	for first < len(input) {
+		current := input[first]
+		if current > 32 && current != 127 && current != 160 {
+			break
+		}
+		first++
+	}
+	if first == len(input) || input[first] != '%' {
 		return false
 	}
 	previousWord := false
