@@ -12,7 +12,7 @@ package main
 
 import (
     "fmt"
-    "github.com/corazawaf/libinjection-go"
+    "github.com/ZionOVO/libinjection-go"
 )
 
 func main() {
@@ -28,7 +28,7 @@ package main
 
 import (
 	"fmt"
-	"github.com/corazawaf/libinjection-go"
+	"github.com/ZionOVO/libinjection-go"
 )
 
 func main() {

@@ -1,3 +1,3 @@
-module github.com/corazawaf/libinjection-go
+module github.com/ZionOVO/libinjection-go
 
 go 1.24.6
